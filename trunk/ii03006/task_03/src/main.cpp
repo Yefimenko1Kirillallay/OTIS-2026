@@ -1,0 +1,313 @@
+#include "simulation.h"
+#include "stability_analyzer.h"
+
+#include <cstdlib>
+#include <filesystem>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <string>
+
+namespace fs = std::filesystem;
+
+template <typename T>
+T readValue(const std::string& prompt, T minimum)
+{
+    T value{};
+    while (true)
+    {
+        std::cout << prompt;
+        if (std::cin >> value && value >= minimum)
+        {
+            return value;
+        }
+        std::cin.clear();
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        std::cout << "Invalid value. Try again.\n";
+    }
+}
+
+int readChoice(const std::string& prompt, int minimum, int maximum)
+{
+    int value{};
+    while (true)
+    {
+        std::cout << prompt;
+        if (std::cin >> value && value >= minimum && value <= maximum)
+        {
+            return value;
+        }
+        std::cin.clear();
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        std::cout << "Invalid choice. Try again.\n";
+    }
+}
+
+char readYesNo(const std::string& prompt)
+{
+    char answer{};
+    while (true)
+    {
+        std::cout << prompt;
+        if (std::cin >> answer
+            && (answer == 'y' || answer == 'Y'
+                || answer == 'n' || answer == 'N'))
+        {
+            return answer;
+        }
+        std::cin.clear();
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        std::cout << "Please enter y or n.\n";
+    }
+}
+
+void printSeparator()
+{
+    std::cout << "------------------------------------------------------------\n";
+}
+
+std::unique_ptr<Plant> makePlant(int choice, double& dt)
+{
+    if (choice == 1)
+    {
+        std::cout << "\nSelected model equation:\n"
+                     "y(k+1) = a1*y(k) + a2*y(k-delay) + b*u(k) + z(k)\n"
+                     "For this discrete model dt is fixed at 1.\n"
+                     "Enter coefficients a1, a2, b and delay k:\n";
+        printSeparator();
+        const double a1 = readValue<double>("a1: ", -1000.0);
+        const double a2 = readValue<double>("a2: ", -1000.0);
+        const double b = readValue<double>("b: ", -1000.0);
+        const auto delay = static_cast<std::size_t>(
+            readValue<int>("delay k: ", 1));
+
+        std::cout << "\nCharacteristic equation: z^" << delay + 1
+                  << " - (" << a1 << ")*z^" << delay
+                  << " - (" << a2 << ") = 0\n"
+                  << "Characteristic roots:\n";
+        for (const auto& root : StabilityAnalyzer::roots(a1, a2, delay))
+        {
+            std::cout << "  z = " << root
+                      << ", |z| = " << std::abs(root) << '\n';
+        }
+        if (!StabilityAnalyzer::isStable(a1, a2, delay))
+        {
+            std::cerr << "\nWarning: the selected linear model is unstable.\n"
+                         "The process may diverge during simulation.\n";
+            const char answer = readYesNo(
+                "Continue simulation anyway? (y/n): ");
+            if (answer == 'n' || answer == 'N')
+            {
+                std::cout << "Simulation cancelled.\n";
+                return nullptr;
+            }
+        }
+
+        return std::make_unique<LinearPlant>(a1, a2, b, delay);
+    }
+    if (choice == 2)
+    {
+        std::cout << "\nSelected nonlinear model equation:\n"
+                     "y(k+1) = a*y(k) + b*relay(u(k), y(k)) + z(k)\n"
+                     "For this discrete model dt is fixed at 1.\n"
+                     "The threshold e sets the relay hysteresis range.\n"
+                     "Enter coefficients a, b and threshold e:\n";
+        printSeparator();
+        const double a = readValue<double>("a: ", -1000.0);
+        const double b = readValue<double>("b: ", -1000.0);
+        const double threshold = readValue<double>(
+            "Threshold e (relay hysteresis): ", 0.0);
+        return std::make_unique<RelayPlant>(a, b, threshold);
+    }
+
+    std::cout << "\nSelected differential model equation:\n"
+                 "dy/dt = b*tanh(u) + z(t), using the Euler method:\n"
+                 "y(k+1) = y(k) + dt*(b*tanh(u(k)) + z(k))\n"
+                 "Enter time step dt for the differential model:\n";
+    printSeparator();
+    dt = readValue<double>("Time step dt: ", 0.000001);
+    std::cout << "Enter coefficient b:\n";
+    printSeparator();
+    const double b = readValue<double>("b: ", -1000.0);
+    return std::make_unique<SaturationRatePlant>(b, dt);
+}
+
+DisturbanceConfig chooseDisturbance()
+{
+    std::cout << "\nExternal disturbance z(t) (as in Task 01/02):\n";
+    printSeparator();
+    std::cout << "1 - step\n";
+    printSeparator();
+    std::cout << "2 - unit impulse\n";
+    printSeparator();
+    std::cout << "3 - harmonic: sin(k)\n";
+    printSeparator();
+    const int choice = readChoice("Choose disturbance type: ", 1, 3);
+
+    if (choice == 1)
+    {
+        return {
+            DisturbanceType::Step,
+            readValue<double>("Step disturbance value: ", -1000000.0)
+        };
+    }
+    if (choice == 2)
+    {
+        return {DisturbanceType::Impulse, 0.0};
+    }
+    return {DisturbanceType::Harmonic, 0.0};
+}
+
+void printTable(const std::vector<Sample>& samples)
+{
+    std::cout << "\nstep       time       setpoint       output        error"
+                 "      control   disturbance\n";
+    for (const auto& sample : samples)
+    {
+        std::cout << std::setw(4) << sample.step << std::fixed
+                  << std::setprecision(4)
+                  << std::setw(12) << sample.time
+                  << std::setw(14) << sample.setpoint
+                  << std::setw(14) << sample.output
+                  << std::setw(14) << sample.error
+                  << std::setw(14) << sample.control
+                  << std::setw(14) << sample.disturbance << '\n';
+    }
+}
+
+int runSimulation(int plantChoice)
+{
+    double dt = 1.0;
+    auto plant = makePlant(plantChoice, dt);
+    if (!plant)
+    {
+        return EXIT_SUCCESS;
+    }
+
+    const DisturbanceConfig disturbance = chooseDisturbance();
+
+    printSeparator();
+    std::cout << "PID controller settings and reference:\n";
+    printSeparator();
+    const double setpoint = readValue<double>(
+        "Setpoint w (desired output): ", -1000.0);
+    const double kp = readValue<double>("Kp: ", 0.0);
+    const double ki = readValue<double>("Ki: ", 0.0);
+    const double kd = readValue<double>("Kd: ", 0.0);
+    const double minControl = readValue<double>(
+        "Minimum control u_min: ", -1000000.0);
+    double maxControl{};
+    while (true)
+    {
+        maxControl = readValue<double>(
+            "Maximum control u_max: ", minControl);
+        if (maxControl > minControl)
+        {
+            break;
+        }
+        std::cout << "Maximum control must be greater than minimum control.\n";
+    }
+
+    PidController controller({kp, ki, kd, dt, minControl, maxControl});
+    SimulationConfig config{
+        setpoint, dt, SimulationMode::FixedSteps, 0, 0.0, 0, disturbance
+    };
+
+    printSeparator();
+    std::cout << "Simulation mode:\n";
+    printSeparator();
+    const int mode = readChoice(
+        "Mode: 1 - fixed steps, 2 - until tolerance: ", 1, 2);
+    if (mode == 1)
+    {
+        config.steps = static_cast<std::size_t>(
+            readValue<int>("Number of steps: ", 1));
+    }
+    else if (mode == 2)
+    {
+        config.mode = SimulationMode::UntilTolerance;
+        config.tolerance = readValue<double>("Tolerance epsilon: ", 0.0);
+        config.maxSteps = static_cast<std::size_t>(
+            readValue<int>("Maximum steps: ", 1));
+    }
+
+    const auto samples = simulate(*plant, controller, config);
+    fs::create_directories("build");
+    if (!saveCsv(samples, "build/results.csv"))
+    {
+        std::cerr << "Failed to save build/results.csv\n";
+        return EXIT_FAILURE;
+    }
+    printTable(samples);
+    std::cout << "Saved build/results.csv (" << samples.size()
+              << " samples).\n";
+    return EXIT_SUCCESS;
+}
+
+int runInteractive()
+{
+    while (true)
+    {
+        std::cout << "\nPlant model (as in Task 01/02):\n";
+        printSeparator();
+        std::cout << "0 - exit\n";
+        printSeparator();
+        std::cout << "1 - linear model\n";
+        printSeparator();
+        std::cout << "2 - nonlinear relay model\n";
+        printSeparator();
+        std::cout << "3 - differential model (Euler method)\n";
+        printSeparator();
+
+        const int plantChoice = readChoice("Choose plant model: ", 0, 3);
+        if (plantChoice == 0)
+        {
+            std::cout << "Exiting.\n";
+            return EXIT_SUCCESS;
+        }
+
+        if (runSimulation(plantChoice) != EXIT_SUCCESS)
+        {
+            return EXIT_FAILURE;
+        }
+    }
+}
+
+int runDemo(const fs::path& outputDirectory)
+{
+    fs::create_directories(outputDirectory);
+    for (const double setpoint : {10.0, 20.0, 30.0})
+    {
+        LinearPlant plant(0.7, 0.1, 0.05, 1);
+        PidController controller({1.8, 0.35, 0.08, 0.1, -100.0, 100.0});
+        const auto samples = simulate(
+            plant, controller,
+            {setpoint, 0.1, SimulationMode::FixedSteps, 120, 0.0, 0});
+        const auto path = outputDirectory
+            / ("results_" + std::to_string(static_cast<int>(setpoint)) + ".csv");
+        if (!saveCsv(samples, path.string()))
+        {
+            std::cerr << "Failed to save " << path << '\n';
+            return EXIT_FAILURE;
+        }
+    }
+    return EXIT_SUCCESS;
+}
+
+int main(int argc, char* argv[])
+{
+    try
+    {
+        if (argc == 3 && std::string(argv[1]) == "--demo")
+        {
+            return runDemo(argv[2]);
+        }
+        return runInteractive();
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "Error: " << error.what() << '\n';
+        return EXIT_FAILURE;
+    }
+}
