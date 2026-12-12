@@ -72,8 +72,7 @@ std::unique_ptr<Plant> makePlant(int choice, double& dt)
     if (choice == 1)
     {
         std::cout << "\nSelected model equation:\n"
-                     "y(k+1) = a1*y(k) + a2*y(k-delay) + b*u(k) + z(k)\n"
-                     "For this discrete model dt is fixed at 1.\n"
+                     "y(k+1) = a1*y(k) + a2*y(k-delay) + b*u(k) + z(k)\n\n"
                      "Enter coefficients a1, a2, b and delay k:\n";
         printSeparator();
         const double a1 = readValue<double>("a1: ", -1000.0);
@@ -109,8 +108,8 @@ std::unique_ptr<Plant> makePlant(int choice, double& dt)
     if (choice == 2)
     {
         std::cout << "\nSelected nonlinear model equation:\n"
-                     "y(k+1) = a*y(k) + b*relay(u(k), y(k)) + z(k)\n"
-                     "For this discrete model dt is fixed at 1.\n"
+                     "y(k+1) = a*y(k) + b*relay(u(k), y(k)) + z(k)\n\n"
+                     "The relay function introduces hysteresis into the system.\n"
                      "The threshold e sets the relay hysteresis range.\n"
                      "Enter coefficients a, b and threshold e:\n";
         printSeparator();
@@ -122,7 +121,7 @@ std::unique_ptr<Plant> makePlant(int choice, double& dt)
     }
 
     std::cout << "\nSelected differential model equation:\n"
-                 "dy/dt = b*tanh(u) + z(t), using the Euler method:\n"
+                 "dy/dt = b*tanh(u) + z(t), using the Euler method:\n\n"
                  "y(k+1) = y(k) + dt*(b*tanh(u(k)) + z(k))\n"
                  "Enter time step dt for the differential model:\n";
     printSeparator();
@@ -135,7 +134,7 @@ std::unique_ptr<Plant> makePlant(int choice, double& dt)
 
 DisturbanceConfig chooseDisturbance()
 {
-    std::cout << "\nExternal disturbance z(t) (as in Task 01/02):\n";
+    std::cout << "\nExternal disturbance z(t):\n";
     printSeparator();
     std::cout << "1 - step\n";
     printSeparator();
@@ -161,19 +160,49 @@ DisturbanceConfig chooseDisturbance()
 
 void printTable(const std::vector<Sample>& samples)
 {
-    std::cout << "\nstep       time       setpoint       output        error"
-                 "      control   disturbance\n";
+    const std::string border = "+--------+----------+--------------+--------------+--------------+--------------+--------------+";
+    std::cout << '\n' << border << '\n';
+    std::cout << "| step   | time     | setpoint     | output       | error        | control      | disturbance  |\n";
+    std::cout << border << '\n';
+
+    std::cout << std::fixed << std::setprecision(4);
     for (const auto& sample : samples)
     {
-        std::cout << std::setw(4) << sample.step << std::fixed
-                  << std::setprecision(4)
-                  << std::setw(12) << sample.time
-                  << std::setw(14) << sample.setpoint
-                  << std::setw(14) << sample.output
-                  << std::setw(14) << sample.error
-                  << std::setw(14) << sample.control
-                  << std::setw(14) << sample.disturbance << '\n';
+        std::cout << "| " << std::setw(6) << std::right << sample.step << " "
+                  << "| " << std::setw(8) << sample.time << " "
+                  << "| " << std::setw(12) << sample.setpoint << " "
+                  << "| " << std::setw(12) << sample.output << " "
+                  << "| " << std::setw(12) << sample.error << " "
+                  << "| " << std::setw(12) << sample.control << " "
+                  << "| " << std::setw(12) << sample.disturbance << " |\n";
     }
+
+    std::cout << border << '\n';
+}
+
+void showPlot(const fs::path& output, const std::vector<fs::path>& csvPaths)
+{
+    const auto plotScript = fs::absolute("src/plot.py");
+    const auto absoluteOutput = fs::absolute(output);
+
+    std::string command;
+#ifdef _WIN32
+    command = "start \"\" python \"" + plotScript.string()
+        + "\" \"" + absoluteOutput.string() + "\"";
+#else
+    command = "python3 \"" + plotScript.string()
+        + "\" \"" + absoluteOutput.string() + "\"";
+#endif
+    for (const auto& csvPath : csvPaths)
+    {
+        command += " \"" + fs::absolute(csvPath).string() + "\"";
+    }
+#ifndef _WIN32
+    command += " &";
+#endif
+
+    std::cout << "Opening the process plot...\n";
+    std::system(command.c_str());
 }
 
 int runSimulation(int plantChoice)
@@ -242,6 +271,7 @@ int runSimulation(int plantChoice)
     printTable(samples);
     std::cout << "Saved build/results.csv (" << samples.size()
               << " samples).\n";
+    showPlot("build/results.png", {"build/results.csv"});
     return EXIT_SUCCESS;
 }
 
@@ -292,6 +322,11 @@ int runDemo(const fs::path& outputDirectory)
             return EXIT_FAILURE;
         }
     }
+    showPlot("doc/img/pid_processes.png", {
+        outputDirectory / "results_10.csv",
+        outputDirectory / "results_20.csv",
+        outputDirectory / "results_30.csv"
+    });
     return EXIT_SUCCESS;
 }
 

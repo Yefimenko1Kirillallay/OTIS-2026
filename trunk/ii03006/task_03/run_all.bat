@@ -5,7 +5,7 @@ cd /d "%~dp0"
 echo =======================================
 echo [STEP 1/5] Configuring and building with coverage enabled...
 echo =======================================
-cmake -S src -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake -S src -B build --fresh -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 if errorlevel 1 exit /b 1
 del /s /q build\CMakeFiles\*.gcda >nul 2>nul
 cmake --build build
@@ -90,12 +90,6 @@ if not exist build\results_10.csv (
 )
 if not exist build\results_20.csv exit /b 1
 if not exist build\results_30.csv exit /b 1
-python src\plot.py doc\img\pid_processes.png build\results_10.csv build\results_20.csv build\results_30.csv
-if errorlevel 1 exit /b 1
-if not exist doc\img\pid_processes.png (
-    echo ERROR: Demo graph was not generated.
-    exit /b 1
-)
 
 echo All steps completed successfully.
 echo Coverage reports: build\coverage

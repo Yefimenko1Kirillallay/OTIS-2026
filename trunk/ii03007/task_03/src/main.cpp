@@ -50,8 +50,6 @@ int main(){
     chooseMode(mode, steps, eps);
 
     std::cout << std::endl;
-    std::cout << "  такт |  задание w |   ошибка e |  управл. u |   выход y" << std::endl;
-    std::cout << std::string(62, '=') << std::endl;
 
     std::ofstream csv("pid_result.csv");
     if (!csv){
@@ -165,13 +163,6 @@ void runLoop(BaseModel& plant, PidRegulator& pid, double w, int mode, int steps,
         const double e = w - y;
         const double u = pid.compute(w, y);
         y = plant.stepForward(u);
-
-        std::cout << std::setw(6)  << t << " |"
-                  << std::setw(11) << std::fixed << std::setprecision(4) << w << "  |"
-                  << std::setw(11) << e << "  |"
-                  << std::setw(11) << u << "  |"
-                  << std::setw(11) << y << std::endl;
-        csv << t << ";" << w << ";" << e << ";" << u << ";" << y << std::endl;
 
         if (mode == 2 && std::fabs(e) < eps){
             reached = true;

@@ -43,6 +43,7 @@ def main():
     output.parent.mkdir(parents=True, exist_ok=True)
     plt.tight_layout()
     plt.savefig(output, dpi=150)
+    plt.show()
 
 
 if __name__ == "__main__":
